@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Talking Rabbit - Voice Fix</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        body { font-family: sans-serif; overflow: hidden; background: #000; touch-action: none; }
+
+        /* स्वागत स्क्रीन */
+        #welcomeScreen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            z-index: 2000; display: flex; flex-direction: column;
+            justify-content: center; align-items: center;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .welcome-image { width: 220px; border-radius: 20px; border: 5px solid #fff; margin-bottom: 25px; animation: bounce 2s infinite; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-15px); } }
+        .play-button { padding: 15px 50px; font-size: 22px; color: #764ba2; background: #fff; border: none; border-radius: 50px; cursor: pointer; font-weight: bold; }
+
+        /* गेम स्क्रीन */
+        #mainScreen { position: fixed; width: 100%; height: 100%; display: none; }
+        .video-container { position: relative; width: 100%; height: 100%; }
+        .tom-video { width: 100%; height: 100%; object-fit: cover; display: none; }
+        .active { display: block !important; }
+
+        /* टच जोन */
+        .tap-zone { position: absolute; left: 0; width: 100%; z-index: 1000; }
+        .zone-head { top: 0; height: 50%; } 
+        .zone-stomach { top: 50%; height: 35%; } 
+
+        /* बटन */
+        .controls { position: absolute; bottom: 30px; width: 100%; display: flex; justify-content: center; gap: 15px; z-index: 1100; }
+        .btn { width: 70px; height: 70px; border-radius: 50%; border: 3px solid #fff; font-size: 32px; cursor: pointer; display: flex; align-items: center; justify-content: center; background: rgba(255, 255, 255, 0.2); backdrop-filter: blur(8px); }
+        .btn-mic-active { background: #ff4757 !important; transform: scale(1.1); box-shadow: 0 0 20px #ff4757; }
+
+        .status-msg {
+            position: absolute; top: 40px; left: 50%; transform: translateX(-50%);
+            background: rgba(0,0,0,0.8); color: #fff; padding: 10px 20px;
+            border-radius: 20px; z-index: 1500; opacity: 0; transition: 0.3s;
+        }
+        .status-msg.show { opacity: 1; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+    <div id="welcomeScreen">
+        <img src="tom_welcome.jpg" class="welcome-image">
+        <button class="play-button" onclick="startGame()">START GAME</button>
+    </div>
+
+    <div id="mainScreen">
+        <div class="status-msg" id="statusMsg">Listening...</div>
+        <div class="video-container">
+            <video id="vIdle" class="tom-video active" playsinline muted loop><source src="tom_standing.mp4"></video>
+            <video id="vListen" class="tom-video" playsinline muted><source src="tom_listing.mp4"></video>
+            <video id="vTalk" class="tom-video" playsinline muted><source src="tom_talking.mp4"></video>
+            <video id="vLaugh" class="tom-video" playsinline><source src="laughing.mp4"></video>
+            <video id="vMusic" class="tom-video" playsinline><source src="music.mp4"></video>
+            <video id="vEat" class="tom-video" playsinline><source src="carrot_eating.mp4"></video>
+            <video id="vHit" class="tom-video" playsinline><source src="hit_head.mp4"></video>
+            <video id="vScare" class="tom-video" playsinline><source src="scared_rabbit.mp4"></video>
+
+            <div class="tap-zone zone-head" onclick="doAction('hit')"></div>
+            <div class="tap-zone zone-stomach" onclick="doAction('laugh')"></div>
+        </div>
+
+        <div class="controls">
+            <div class="btn" style="background:#57606f" onclick="doAction('scare')">😱</div>
+            <div class="btn" style="background:#ff7f50" onclick="doAction('eat')">🥕</div>
+            <div class="btn" id="micBtn" style="background:#2ed573; width:85px; height:85px;">🎤</div>
+            <div class="btn" style="background:#9c88ff" onclick="doAction('music')">🎵</div>
+        </div>
+    </div>
+
+    <script>
+        const vids = {
+            idle: document.getElementById('vIdle'),
+            listen: document.getElementById('vListen'),
+            talk: document.getElementById('vTalk'),
+            laugh: document.getElementById('vLaugh'),
+            music: document.getElementById('vMusic'),
+            eat: document.getElementById('vEat'),
+            hit: document.getElementById('vHit'),
+            scare: document.getElementById('vScare')
+        };
+
+        let isBusy = false;
+        let mediaRecorder;
+        let audioChunks = [];
+        let audioCtx;
+
+        function showVideo(target) {
+            Object.values(vids).forEach(v => { v.classList.remove('active'); v.pause(); v.currentTime = 0; });
+            target.classList.add('active');
+            target.play().catch(e => {});
+        }
+
+        function doAction(type) {
+            if (isBusy) return;
+            isBusy = true;
+            showVideo(vids[type]);
+            vids[type].onended = () => { isBusy = false; showVideo(vids.idle); };
+        }
+
+        function msg(t) {
+            const m = document.getElementById('statusMsg');
+            m.textContent = t; m.classList.add('show');
+            setTimeout(() => m.classList.remove('show'), 2000);
+        }
+
+        async function startGame() {
+            document.getElementById('welcomeScreen').classList.add('hidden');
+            document.getElementById('mainScreen').style.display = 'block';
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            showVideo(vids.idle);
+            
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+                mediaRecorder.onstop = processAudio;
+            } catch (err) { alert("Microphone allow karein!"); }
+        }
+
+        async function processAudio() {
+            const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
+            const arrayBuffer = await audioBlob.arrayBuffer();
+            const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+            
+            msg("Rabbit Speaking...");
+            showVideo(vids.talk);
+            
+            const source = audioCtx.createBufferSource();
+            source.buffer = audioBuffer;
+            source.playbackRate.value = 1.4; // आवाज़ पतली करने के लिए
+            source.connect(audioCtx.destination);
+            source.start();
+            
+            source.onended = () => { isBusy = false; showVideo(vids.idle); };
+        }
+
+        document.getElementById('micBtn').onclick = () => {
+            if (isBusy) return;
+            isBusy = true;
+            audioChunks = [];
+            msg("Listening...");
+            showVideo(vids.listen);
+            document.getElementById('micBtn').classList.add('btn-mic-active');
+            
+            mediaRecorder.start();
+            // 5 सेकंड की रिकॉर्डिंग सबसे बेस्ट है
+            setTimeout(() => {
+                mediaRecorder.stop();
+                document.getElementById('micBtn').classList.remove('btn-mic-active');
+            }, 5000); 
+        };
+    </script>
+</body>
+</html>
